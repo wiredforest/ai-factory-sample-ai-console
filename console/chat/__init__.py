@@ -1,4 +1,4 @@
-"""会話のスライス: 送られた発言を、それまでのやり取りと合わせて AI に渡し、発言と応答の全文を記録して返す。"""
+"""会話のスライス: 送られた発言を、それまでのやり取りと合わせて AI に渡し、発言と応答の全文を記録して、記録した時刻つきで返す。"""
 
 from console import llm
 from console.db import Database
@@ -40,10 +40,12 @@ def send(db: Database, responder: llm.Responder, request: object) -> dict:
         history = [{"role": m.role, "content": m.content} for m in conversation.messages]
     answer = responder.reply([*history, {"role": "user", "content": text}])
     # 応答を待つ間に会話が消されていれば、その id が別の会話に使い直されていても、記録されない。
-    recorded_id = db.add_exchange(conversation, text, answer)
-    if recorded_id is None:
+    recorded = db.record_exchange(conversation, text, answer)
+    if recorded is None:
         raise Rejected(404, "conversation_not_found")
+    recorded_id, messages = recorded
+    # created_at は記録したとおりの値で、会話を開く API が同じメッセージに返すものと同じ。
     return {
         "conversation_id": recorded_id,
-        "messages": [{"role": "user", "text": text}, {"role": "assistant", "text": answer}],
+        "messages": [{"role": m.role, "text": m.content, "created_at": m.created_at} for m in messages],
     }

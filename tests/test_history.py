@@ -118,7 +118,11 @@ def test_continuing_an_opened_conversation_keeps_one_conversation_and_survives_r
     assert len(opened(app, a)) == 2
     reply = send(app, a, "続きです")
     assert reply["conversation_id"] == a
-    assert reply["messages"][-1] == {"role": "assistant", "text": "fake reply #2: 続きです"}
+    assert reply["messages"][-1] == {
+        "role": "assistant",
+        "text": "fake reply #2: 続きです",
+        "created_at": opened(app, a)[-1]["created_at"],
+    }
     assert [(c["id"], c["title"]) for c in conversations(app)] == [(a, "りんごの話"), (b, "みかんの話")]
     app.stop()
     assert roles_and_texts(opened(start_app(), a)) == [
@@ -217,7 +221,7 @@ def test_page_opens_the_selected_conversation_in_the_chat_area(start_app):
     assert opened_listener
     body = opened_listener.group(1)
     assert "chatMessages.replaceChildren();" in body
-    assert "addBubble(message.role, message.text)" in body
+    assert "addBubble(message.role, message.text, message.created_at)" in body
     assert "currentConversationId = conversationId;" in body
 
 
