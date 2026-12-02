@@ -296,7 +296,11 @@ def test_a_cut_off_or_refused_reply_is_recorded_with_its_note_and_sent_back_as_i
     path = config.load().db_path
     with Database(path) as db:
         first = chat.send(db, responder("anthropic"), {"conversation_id": None, "text": FRUIT[0]["content"]})
-        assert first["messages"][-1] == {"role": "assistant", "text": reply}
+        assert first["messages"][-1] == {
+            "role": "assistant",
+            "text": reply,
+            "created_at": db.conversation(first["conversation_id"]).messages[-1].created_at,
+        }
         [*_, recorded] = db.conversation(first["conversation_id"]).messages
         assert (recorded.role, recorded.content) == ("assistant", reply)
     with Database(path) as db:
@@ -577,7 +581,11 @@ def test_a_reply_after_a_failed_search_is_recorded_with_its_note_and_sent_back_a
     path = config.load().db_path
     with Database(path) as db:
         first = chat.send(db, responder("anthropic"), {"conversation_id": None, "text": FRUIT[0]["content"]})
-        assert first["messages"][-1] == {"role": "assistant", "text": FAILED_REPLY}
+        assert first["messages"][-1] == {
+            "role": "assistant",
+            "text": FAILED_REPLY,
+            "created_at": db.conversation(first["conversation_id"]).messages[-1].created_at,
+        }
     with Database(path) as db:
         assert [(m.role, m.content) for m in db.conversation(first["conversation_id"]).messages] == [
             ("user", FRUIT[0]["content"]),
@@ -593,7 +601,11 @@ def test_a_reply_after_some_failed_searches_is_recorded_with_its_note_and_sent_b
     path = config.load().db_path
     with Database(path) as db:
         first = chat.send(db, responder("anthropic"), {"conversation_id": None, "text": FRUIT[0]["content"]})
-        assert first["messages"][-1] == {"role": "assistant", "text": PARTLY_FAILED_REPLY}
+        assert first["messages"][-1] == {
+            "role": "assistant",
+            "text": PARTLY_FAILED_REPLY,
+            "created_at": db.conversation(first["conversation_id"]).messages[-1].created_at,
+        }
     with Database(path) as db:
         assert [(m.role, m.content) for m in db.conversation(first["conversation_id"]).messages] == [
             ("user", FRUIT[0]["content"]),
@@ -628,7 +640,11 @@ def test_a_searched_reply_is_recorded_with_its_sources_and_sent_back_as_is(stub_
     path = config.load().db_path
     with Database(path) as db:
         first = chat.send(db, responder("anthropic"), {"conversation_id": None, "text": FRUIT[0]["content"]})
-        assert first["messages"][-1] == {"role": "assistant", "text": CITED_REPLY}
+        assert first["messages"][-1] == {
+            "role": "assistant",
+            "text": CITED_REPLY,
+            "created_at": db.conversation(first["conversation_id"]).messages[-1].created_at,
+        }
     with Database(path) as db:
         assert [(m.role, m.content) for m in db.conversation(first["conversation_id"]).messages] == [
             ("user", FRUIT[0]["content"]),
@@ -723,7 +739,11 @@ def test_a_continued_reply_is_recorded_as_one_exchange_and_sent_back_as_is(stub_
     path = config.load().db_path
     with Database(path) as db:
         first = chat.send(db, responder("anthropic"), {"conversation_id": None, "text": FRUIT[0]["content"]})
-        assert first["messages"][-1] == {"role": "assistant", "text": "前半後半"}
+        assert first["messages"][-1] == {
+            "role": "assistant",
+            "text": "前半後半",
+            "created_at": db.conversation(first["conversation_id"]).messages[-1].created_at,
+        }
     with Database(path) as db:
         assert len(db.list_conversations()) == 1
         assert [(m.role, m.content) for m in db.conversation(first["conversation_id"]).messages] == [

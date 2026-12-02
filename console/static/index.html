@@ -63,6 +63,7 @@
   .bubble .text :is(ul, ol) { padding-left: 2em; }
   .bubble .text li > * { margin: 0.25em 0 0; }
   .bubble .text :not(pre) > code { padding: 0.1em 0.3em; border-radius: 0.25em; background: #f3f4f6; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.875em; }
+  .bubble .time { display: block; margin-top: 0.25rem; font-size: 0.7rem; color: #4b5563; text-align: right; }
   .bubble.user { align-self: flex-end; background: #d7ecff; }
   .bubble.assistant { align-self: flex-start; background: #fff; border: 1px solid #ddd; }
   #messages .error { align-self: flex-end; margin: 0; color: #c62828; font-weight: bold; }
@@ -655,7 +656,28 @@
     return -1;
   }
 
-  function addBubble(role, text) {
+  // 吹き出しの時刻の書式はこの関数だけが決める。今日は HH:MM、今年は M/D HH:MM、それより前は YYYY/M/D HH:MM (端末のローカル時刻)。
+  function bubbleTime(iso, now = new Date()) {
+    const at = new Date(iso);
+    const pad = (n) => String(n).padStart(2, "0");
+    const clock = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+    const day = `${at.getMonth() + 1}/${at.getDate()}`;
+    if (at.getFullYear() !== now.getFullYear()) return `${at.getFullYear()}/${day} ${clock}`;
+    if (at.getMonth() !== now.getMonth() || at.getDate() !== now.getDate()) return `${day} ${clock}`;
+    return clock;
+  }
+
+  // 記録された時刻を吹き出しに出す。本文 (.text) の外に置き、本文の文字は変えない。
+  function showRecordedTime(bubble, createdAt) {
+    const time = document.createElement("time");
+    time.className = "time";
+    time.dateTime = createdAt;
+    time.textContent = bubbleTime(createdAt);
+    bubble.append(time);
+  }
+
+  // createdAt は記録された時刻。送れたと分かる前の自分の発言 (まだ記録されていない) には渡さない。
+  function addBubble(role, text, createdAt) {
     const bubble = document.createElement("div");
     bubble.className = `bubble ${role}`;
     const speaker = document.createElement("span");
@@ -672,6 +694,7 @@
     }
     body.className = "text";
     bubble.append(speaker, body);
+    if (createdAt) showRecordedTime(bubble, createdAt);
     chatMessages.append(bubble);
     chatMessages.scrollTop = chatMessages.scrollHeight;
     return bubble;
@@ -782,7 +805,7 @@
         dismiss();
         // 元の会話を今も開いていれば、その吹き出しに足す。別の会話を開いていたら、会話の領域は変えない。
         const shown = view === chatView && origin.conversationId !== null && origin.conversationId === currentConversationId;
-        if (shown) for (const message of messages) addBubble(message.role, message.text);
+        if (shown) for (const message of messages) addBubble(message.role, message.text, message.created_at);
         document.dispatchEvent(new CustomEvent("conversation-updated", { detail: { conversationId: conversation_id, shown } }));
         reportSent(true);
       } finally {
@@ -842,8 +865,10 @@
       const { conversation_id, messages } = await response.json();
       const shown = await stillShown(view);
       if (shown) {
-        // 自分の吹き出しはもう出ているので、AI の応答だけを足す。
-        addBubble("assistant", messages[messages.length - 1].text);
+        // 自分の吹き出しはもう出ているので、記録された時刻を付け、AI の応答を足す。
+        showRecordedTime(bubble, messages[0].created_at);
+        const reply = messages[messages.length - 1];
+        addBubble("assistant", reply.text, reply.created_at);
         currentFirstText ??= text;
         currentConversationId = conversation_id;
       }
@@ -866,7 +891,7 @@
     chatMessages.replaceChildren();
     unsent = [];
     unsentSend = null;
-    for (const message of messages) addBubble(message.role, message.text);
+    for (const message of messages) addBubble(message.role, message.text, message.created_at);
     currentConversationId = conversationId;
     currentFirstText = messages.find((message) => message.role === "user")?.text ?? null;
     if (kept) showUnsent(addBubble("user", kept.text), kept.text, kept.message, kept.origin);

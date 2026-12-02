@@ -123,7 +123,13 @@ def test_fake_responders_ignore_console_model(start_app, model, llm, status_oks)
     if llm == "fake":
         r = app.post_json("/api/messages", {"conversation_id": None, "text": "りんごの話"})
         assert r.status == 200
-        assert json.loads(r.body)["messages"][-1] == {"role": "assistant", "text": "fake reply #1: りんごの話"}
+        body = json.loads(r.body)
+        opened = json.loads(app.get(f"/api/conversations/{body['conversation_id']}").body)
+        assert body["messages"][-1] == {
+            "role": "assistant",
+            "text": "fake reply #1: りんごの話",
+            "created_at": opened["messages"][-1]["created_at"],
+        }
     assert app.proc.poll() is None
 
 

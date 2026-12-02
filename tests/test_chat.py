@@ -35,14 +35,36 @@ def counts(db: Database) -> tuple[int, int]:
     return len(conversations), sum(len(db.conversation(c.id).messages) for c in conversations)
 
 
-def test_first_message_starts_a_conversation_and_returns_both_bubbles(start_app):
+def recorded_at(db: Database, conversation_id: int) -> list[str]:
+    return [m.created_at for m in db.conversation(conversation_id).messages]
+
+
+def test_first_message_starts_a_conversation_and_returns_both_bubbles(start_app, db):
     r, body = send(start_app(), None, FIRST)
     assert r.status == 200
     assert type(body["conversation_id"]) is int
+    user_at, assistant_at = recorded_at(db, body["conversation_id"])
     assert body["messages"] == [
-        {"role": "user", "text": FIRST},
-        {"role": "assistant", "text": f"fake reply #1: {FIRST}"},
+        {"role": "user", "text": FIRST, "created_at": user_at},
+        {"role": "assistant", "text": f"fake reply #1: {FIRST}", "created_at": assistant_at},
     ]
+
+
+def test_each_sent_message_carries_the_same_created_at_as_opening_the_conversation(start_app):
+    app = start_app()
+    _, first = send(app, None, "りんごの話")
+    _, second = send(app, first["conversation_id"], "続き")
+    opened = json.loads(app.get(f"/api/conversations/{first['conversation_id']}").body)
+    sent = first["messages"] + second["messages"]
+    # 会話を開く API の既存のフィールドも残っている。
+    assert opened["id"] == first["conversation_id"]
+    assert opened["messages"] == sent
+    assert [m["role"] for m in sent] == ["user", "assistant", "user", "assistant"]
+    assert [m["text"] for m in sent] == ["りんごの話", "fake reply #1: りんごの話", "続き", "fake reply #2: 続き"]
+    # 記録の時刻は桁が固定の ISO 8601 で、記録した順に減らない。
+    created = [m["created_at"] for m in sent]
+    assert all(re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}\+00:00", at) for at in created)
+    assert created == sorted(created)
 
 
 def test_second_message_in_the_same_conversation_sees_the_first(start_app, db):
@@ -51,9 +73,10 @@ def test_second_message_in_the_same_conversation_sees_the_first(start_app, db):
     r, second = send(app, first["conversation_id"], SECOND)
     assert r.status == 200
     assert second["conversation_id"] == first["conversation_id"]
+    user_at, assistant_at = recorded_at(db, first["conversation_id"])[2:]
     assert second["messages"] == [
-        {"role": "user", "text": SECOND},
-        {"role": "assistant", "text": f"fake reply #2: {SECOND}"},
+        {"role": "user", "text": SECOND, "created_at": user_at},
+        {"role": "assistant", "text": f"fake reply #2: {SECOND}", "created_at": assistant_at},
     ]
     [conversation] = db.list_conversations()
     assert conversation.id == first["conversation_id"]
@@ -239,7 +262,8 @@ def test_the_whole_conversation_goes_to_the_ai_oldest_first(db):
 
 def test_text_is_recorded_as_sent_without_trimming(db):
     reply = chat.send(db, llm.Fake(), {"conversation_id": None, "text": "  りんご\n"})
-    assert reply["messages"][0] == {"role": "user", "text": "  りんご\n"}
+    [user_at, _] = recorded_at(db, reply["conversation_id"])
+    assert reply["messages"][0] == {"role": "user", "text": "  りんご\n", "created_at": user_at}
     assert db.conversation(reply["conversation_id"]).messages[0].content == "  りんご\n"
 
 
@@ -296,7 +320,11 @@ def test_null_after_an_existing_conversation_starts_another_one(start_app, db):
     r, orange = send(app, None, "みかんの話")
     assert r.status == 200
     assert orange["conversation_id"] != apple["conversation_id"]
-    assert orange["messages"][-1] == {"role": "assistant", "text": "fake reply #1: みかんの話"}
+    assert orange["messages"][-1] == {
+        "role": "assistant",
+        "text": "fake reply #1: みかんの話",
+        "created_at": recorded_at(db, orange["conversation_id"])[-1],
+    }
     assert sorted(c.id for c in db.list_conversations()) == sorted([apple["conversation_id"], orange["conversation_id"]])
     assert [m.content for m in db.conversation(apple["conversation_id"]).messages] == ["りんごの話", "fake reply #1: りんごの話"]
 

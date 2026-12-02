@@ -107,7 +107,14 @@ class Database:
             self._insert_message(conversation_id, role, content)
 
     def add_exchange(self, conversation: Conversation | None, user: str, assistant: str) -> int | None:
-        """user の発言と assistant の応答をこの順に 1 つのトランザクションで記録し、会話の id を返す。
+        """record_exchange と同じく記録し、会話の id だけを返す。"""
+        recorded = self.record_exchange(conversation, user, assistant)
+        return None if recorded is None else recorded[0]
+
+    def record_exchange(
+        self, conversation: Conversation | None, user: str, assistant: str
+    ) -> tuple[int, list[Message]] | None:
+        """user の発言と assistant の応答をこの順に 1 つのトランザクションで記録し、会話の id と記録した 2 つのメッセージを返す。
 
         conversation が None なら、同じトランザクションで新しい会話を作る。
         読んだその会話がもう無ければ (同じ id の別の会話があっても) 何も記録せず None。途中で失敗したら何も残らない。
@@ -124,18 +131,21 @@ class Database:
                     "SELECT 1 FROM conversations WHERE id = ? AND created_at = ?", (conversation_id, conversation.created_at)
                 ).fetchone() is None:
                     return None
-            self._insert_message(conversation_id, "user", user)
-            self._insert_message(conversation_id, "assistant", assistant)
-        return conversation_id
+            recorded = [
+                self._insert_message(conversation_id, "user", user),
+                self._insert_message(conversation_id, "assistant", assistant),
+            ]
+        return conversation_id, recorded
 
-    def _insert_message(self, conversation_id: int, role: Role, content: str) -> None:
-        # ロックを持ち、トランザクションの中で呼ぶ。
+    def _insert_message(self, conversation_id: int, role: Role, content: str) -> Message:
+        # ロックを持ち、トランザクションの中で呼ぶ。記録したとおりのメッセージを返す。
         at = now()
         self._conn.execute(
             "INSERT INTO messages (conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)",
             (conversation_id, role, content, at),
         )
         self._conn.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (at, conversation_id))
+        return Message(role, content, at)
 
     def delete_conversation(self, conversation_id: int) -> bool:
         """その会話とメッセージをすべて 1 つのトランザクションで消してコミットする。そのような会話が無ければ何もせず False。
