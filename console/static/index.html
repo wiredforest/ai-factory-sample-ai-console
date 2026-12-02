@@ -791,15 +791,16 @@
             body: JSON.stringify({ conversation_id: origin.conversationId, text }),
           });
         } catch (error) {
+          // 知らせに理由を出したので、ここで終える。投げるとページのエラー (未処理の拒否) になる (#95)。
           describe("AI に繋がりません");
-          throw error;
+          return;
         }
         if (!response.ok) {
           // 元の会話が無くなっていても (conversation_not_found)、ほかの会話へは送らずに知らせに残す。
           const error = await errorOf(response);
           describe(failureReason(error));
           reportSent(false, error);
-          throw new Error(`POST /api/messages: ${response.status} ${error}`);
+          return;
         }
         const { conversation_id, messages } = await response.json();
         dismiss();
@@ -849,7 +850,8 @@
         if (await stillShown(view)) showUnsent(bubble, text, "AI に繋がりません", origin);
         else if (reopened(origin)) showUnsent(addBubble("user", text), text, "AI に繋がりません", origin);
         else showUnsentElsewhere(origin, text, "AI に繋がりません");
-        throw error;
+        // 送れなかったことは画面に出した。投げると呼び出し元 (submit・keydown) で未処理の拒否になり、ページのエラーになる (#95)。
+        return;
       }
       if (!response.ok) {
         const error = await errorOf(response);
@@ -860,7 +862,7 @@
         else showUnsentElsewhere(origin, text, message);
         // AI に繋がらなかったことは、どの会話を出していてもサーバの状態に知らせる。
         reportSent(false, error);
-        throw new Error(`POST /api/messages: ${response.status} ${error}`);
+        return;
       }
       const { conversation_id, messages } = await response.json();
       const shown = await stillShown(view);

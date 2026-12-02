@@ -416,9 +416,27 @@ def test_a_resend_from_the_unsent_notice_updates_the_llm_status_by_the_same_rule
         refused = re.search(r"if \(!response\.ok\) \{\n(.*?)\n +\}\n", body, re.DOTALL).group(1)
         assert re.findall(r"reportSent\(.*?\);", refused) == ["reportSent(false, error);"]
         assert refused.index("const error = await errorOf(response);") < refused.index("reportSent(false, error);")
-        assert refused.index("reportSent(false, error);") < refused.index("throw ")
+        # 知らせたあとで送信を終える。投げずに return する (#95)。
+        assert refused.index("reportSent(false, error);") < refused.index("return;")
         # 応答が返ったら、会話の一覧に知らせたあとで正常にする。
         replied = body.split("const { conversation_id, messages } = await response.json();", 1)[1]
         assert re.findall(r"reportSent\(.*?\);", replied) == ["reportSent(true);"]
         assert replied.index('new CustomEvent("conversation-updated"') < replied.index("reportSent(true);")
         assert replied.index("reportSent(true);") < replied.index("} finally {")
+
+
+def test_a_refused_or_unreachable_send_ends_without_a_page_error(start_app):
+    # 送信が断られたり届かなかったりしたら、画面に知らせて終える。投げると呼び出し元 (submit・keydown・送り直しの click)
+    # が Promise を受けていないので未処理の拒否になり、ページのエラーとして出る (#95)。
+    page = start_app().get("/").body.decode("utf-8")
+    send = re.search(r"async function sendMessage\(\) \{\n(.*?)\n  \}\n", page, re.DOTALL).group(1)
+    resend = re.search(r'resend\.addEventListener\("click", async \(\) => \{\n(.*?)\n    \}\);\n', page, re.DOTALL).group(1)
+    for body in (send, resend):
+        unreachable = re.search(r"\} catch \(error\) \{\n(.*?)\n +\}\n", body, re.DOTALL).group(1)
+        refused = re.search(r"if \(!response\.ok\) \{\n(.*?)\n +\}\n", body, re.DOTALL).group(1)
+        for branch in (unreachable, refused):
+            assert "throw" not in branch
+            assert branch.rstrip().endswith("return;")
+    # 失敗のあとも finally で送信ボタン・送り直しのボタンを押せるように戻す。
+    assert "sendButton.disabled = false;" in send.split("} finally {", 1)[1]
+    assert "resend.disabled = false;" in resend.split("} finally {", 1)[1]
