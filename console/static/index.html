@@ -215,15 +215,16 @@
       response = await fetch(`/api/conversations/${conversation.id}`, { method: "DELETE" });
     } catch (error) {
       // サーバに届かなかった。消えたかどうか分からないので、一覧から外さない。
+      // 投げると呼び出し元 (削除の click) が Promise を受けていないので未処理の拒否になり、ページのエラーとして出る (#110)。
       deleteError.hidden = false;
       button.disabled = false;
-      throw error;
+      return;
     }
     if (!response.ok) {
       // 消えていないものを一覧から外すと、消えたように見えてしまう。
       deleteError.hidden = false;
       button.disabled = false;
-      throw new Error(`DELETE /api/conversations/${conversation.id}: ${response.status}`);
+      return;
     }
     // 待っている間に一覧を読み直していたら、押した項目はもう別の要素になっている。今の一覧から id で探す。
     for (const item of historyList.children) {

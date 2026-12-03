@@ -215,6 +215,23 @@ def test_deleting_without_the_record_is_unavailable(start_app, tmp_path):
     assert json.loads(r.body)["error"] == "db_unavailable"
 
 
+def test_a_refused_or_unreachable_delete_ends_without_a_page_error(start_app):
+    # 消せなかったら、「会話を削除できませんでした」を出し、削除ボタンを押せるように戻し、一覧から外さずに終える。
+    # 投げると呼び出し元 (削除の click) が Promise を受けていないので未処理の拒否になり、ページのエラーとして出る (#110)。
+    page = start_app().get("/").body.decode("utf-8")
+    delete = re.search(r"async function deleteConversation\(conversation, button\) \{\n(.*?)\n  \}\n", page, re.DOTALL).group(1)
+    assert 'remove.addEventListener("click", () => deleteConversation(conversation, remove));' in page
+    unreachable = re.search(r"\} catch \(error\) \{\n(.*?)\n +\}\n", delete, re.DOTALL).group(1)
+    refused = re.search(r"if \(!response\.ok\) \{\n(.*?)\n +\}\n", delete, re.DOTALL).group(1)
+    for branch in (unreachable, refused):
+        assert "throw" not in branch
+        assert "deleteError.hidden = false;" in branch
+        assert "button.disabled = false;" in branch
+        assert branch.rstrip().endswith("return;")
+    # 一覧から外すのは、消せたと分かったあとだけ。
+    assert delete.index(refused) < delete.index("item.remove();")
+
+
 def test_page_opens_the_selected_conversation_in_the_chat_area(start_app):
     page = start_app().get("/").body.decode("utf-8")
     assert re.search(r'addEventListener\("click", \(\) => openConversation\(conversation\.id\)\)', page)
