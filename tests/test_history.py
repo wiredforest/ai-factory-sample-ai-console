@@ -5,6 +5,7 @@ import sqlite3
 from contextlib import closing
 
 import pytest
+from test_db import OLD_SCHEMA
 
 from console.db import Database
 
@@ -123,9 +124,12 @@ def test_continuing_an_opened_conversation_keeps_one_conversation_and_survives_r
         "text": "fake reply #2: 続きです",
         "created_at": opened(app, a)[-1]["created_at"],
     }
-    assert [(c["id"], c["title"]) for c in conversations(app)] == [(a, "りんごの話"), (b, "みかんの話")]
+    titles = [(a, "fake title #2: 続きです"), (b, "fake title #1: みかんの話")]
+    assert [(c["id"], c["title"]) for c in conversations(app)] == titles
     app.stop()
-    assert roles_and_texts(opened(start_app(), a)) == [
+    app = start_app()
+    assert [(c["id"], c["title"]) for c in conversations(app)] == titles
+    assert roles_and_texts(opened(app, a)) == [
         ("user", "りんごの話"),
         ("assistant", "fake reply #1: りんごの話"),
         ("user", "続きです"),
@@ -171,7 +175,7 @@ def test_deleting_a_conversation_removes_it_and_its_messages_and_leaves_the_othe
     assert r.status == 200
     assert r.headers["Content-Type"] == "application/json; charset=utf-8"
     assert json.loads(r.body) == {"id": a}
-    assert [(c["id"], c["title"]) for c in conversations(app)] == [(b, "みかんの話")]
+    assert [(c["id"], c["title"]) for c in conversations(app)] == [(b, "fake title #1: みかんの話")]
     assert app.get(f"/api/conversations/{a}").status == 404
     assert opened(app, b) == kept
     with Database(os.environ["CONSOLE_DB_PATH"]) as reopened:
@@ -299,3 +303,25 @@ def test_a_503_and_a_failed_fetch_both_go_to_the_unreadable_notice(start_app):
     succeeded = source.split(failure, 1)[1]
     assert "historyError.hidden = true;" in succeeded
     assert "historyEmpty.hidden = conversations.length > 0;" in succeeded
+
+
+def test_the_listed_title_is_the_latest_conversation_title_or_else_the_first_user_message(start_app, db):
+    a = db.add_exchange(None, "りんごの話", "fake reply #1: りんごの話")
+    app = start_app()
+    assert [c["title"] for c in conversations(app)] == ["りんごの話"]
+    send(app, a, "続き")
+    assert [c["title"] for c in conversations(app)] == ["fake title #2: 続き"]
+    db.add_exchange(db.conversation(a), "もう一つ", "途中で切れた応答", None)
+    assert [c["title"] for c in conversations(app)] == ["fake title #2: 続き"]
+    db.add_exchange(db.conversation(a), "まだ続き", "応答", "あ" * 31)
+    assert [c["title"] for c in conversations(app)] == ["あ" * 30 + "…"]
+
+
+def test_a_record_from_before_titles_lists_the_first_user_message(start_app):
+    path = os.environ["CONSOLE_DB_PATH"]
+    with closing(sqlite3.connect(path)) as conn:
+        conn.executescript(OLD_SCHEMA)
+    app = start_app()
+    assert conversations(app) == [{"id": 1, "title": "りんごの話", "updated_at": "t3"}]
+    app.stop()
+    assert conversations(start_app()) == [{"id": 1, "title": "りんごの話", "updated_at": "t3"}]

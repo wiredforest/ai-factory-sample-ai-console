@@ -40,7 +40,7 @@ def send(db: Database, responder: llm.Responder, request: object) -> dict:
         history = [{"role": m.role, "content": m.content} for m in conversation.messages]
     answer = responder.reply([*history, {"role": "user", "content": text}])
     # 応答を待つ間に会話が消されていれば、その id が別の会話に使い直されていても、記録されない。
-    recorded = db.record_exchange(conversation, text, answer)
+    recorded = db.record_exchange(conversation, text, answer.text, answer.title)
     if recorded is None:
         raise Rejected(404, "conversation_not_found")
     recorded_id, messages = recorded
