@@ -10,7 +10,8 @@
     margin: 0;
     height: 100vh;
     display: grid;
-    grid-template-columns: 16rem 1fr 16rem;
+    position: relative;
+    grid-template-columns: 16rem 1fr;
     grid-template-rows: auto 1fr;
     font-family: system-ui, sans-serif;
     color: #222;
@@ -19,7 +20,8 @@
   section { padding: 1rem; overflow-y: auto; }
   h2 { margin: 0 0 0.75rem; font-size: 1rem; }
   #history { grid-column: 1; grid-row: 1 / 3; border-right: 1px solid #ddd; background: #fff; }
-  #status { grid-column: 3; grid-row: 1 / 3; border-left: 1px solid #ddd; background: #fff; }
+  /* ふだんは閉じていて列を取らない。開くと会話の領域 (grid の 2 列目・2 行目) の右上に重なる。 */
+  #status { position: absolute; grid-column: 2; grid-row: 2; top: 3.25rem; right: 1rem; z-index: 1; width: 16rem; max-height: calc(100% - 4.25rem); border: 1px solid #ddd; border-radius: 0.5rem; background: #fff; box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 0.15); }
   .empty { color: #777; }
   #conversations { list-style: none; margin: 0; padding: 0; }
   #conversations li { display: flex; align-items: flex-start; border-bottom: 1px solid #eee; }
@@ -38,9 +40,10 @@
   #send-failures .text { grid-column: 1; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   #send-failures .actions { grid-column: 2; grid-row: 1 / 3; align-self: start; display: flex; gap: 0.5rem; }
   #send-failures button { font: inherit; }
-  #chat header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.75rem; }
-  #chat header h2 { margin: 0; }
-  #new-conversation { font: inherit; }
+  #chat header { display: flex; gap: 0.5rem; align-items: baseline; margin-bottom: 0.75rem; }
+  #chat header h2 { margin: 0 auto 0 0; }
+  #new-conversation, #status-toggle { font: inherit; }
+  #status-toggle.alert { color: #c62828; font-weight: bold; }
   #messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 0.75rem; padding-bottom: 0.75rem; }
   .bubble { max-width: 75%; padding: 0.5rem 0.75rem; border-radius: 0.75rem; }
   .bubble .speaker { display: block; font-size: 0.75rem; font-weight: bold; margin-bottom: 0.25rem; }
@@ -90,6 +93,7 @@
     <header>
       <h2>会話</h2>
       <button type="button" id="new-conversation">新しい会話</button>
+      <button type="button" id="status-toggle" aria-expanded="false" aria-controls="status"><span class="mark" aria-hidden="true"></span><span class="label">状態</span></button>
     </header>
     <div id="messages"></div>
     <form id="composer">
@@ -97,7 +101,7 @@
       <button type="submit">送信</button>
     </form>
   </section>
-  <section id="status">
+  <section id="status" hidden>
     <h2>サーバの状態</h2>
     <ul id="status-items"></ul>
     <p class="status-error status-unreachable" hidden>サーバに届きません</p>
@@ -951,6 +955,10 @@
   const statusUnreachable = document.querySelector("#status .status-unreachable");
   const statusUnreadable = document.querySelector("#status .status-unreadable");
   const recheckButton = document.getElementById("recheck");
+  const statusMenu = document.getElementById("status");
+  const statusToggle = document.getElementById("status-toggle");
+  const statusToggleMark = statusToggle.querySelector(".mark");
+  const statusToggleLabel = statusToggle.querySelector(".label");
   // 確かめている途中か。ボタンを押せないだけでなく、タブに戻ったときも新しい確かめを重ねない。
   let statusLoading = false;
   // 会話の送受信が送信の結果から知らせる、AI に繋がらなかったこと。トークンを使わない確かめは通るのに送信は
@@ -962,10 +970,25 @@
     state.textContent = ok ? "正常" : "異常";
   }
 
+  // メニューを閉じたままでも異常に気づけるよう、ボタンに印と「異常」を出す。メニューの中身から決めるので、中身と食い違わない。
+  function updateStatusToggle() {
+    const abnormal = statusList.querySelector(".state.ng") !== null || !statusUnreachable.hidden || !statusUnreadable.hidden;
+    statusToggle.classList.toggle("alert", abnormal);
+    statusToggleMark.textContent = abnormal ? "● " : "";
+    statusToggleLabel.textContent = abnormal ? "状態: 異常" : "状態";
+  }
+
   // 読めなかった理由を 1 つだけ出す。null なら、どちらも出さない。
   function showStatusNotice(notice) {
     statusUnreachable.hidden = notice !== statusUnreachable;
     statusUnreadable.hidden = notice !== statusUnreadable;
+    updateStatusToggle();
+  }
+
+  // 開閉は覚えない。ページを開くたびに閉じた状態から始める。
+  function setStatusOpen(open) {
+    statusMenu.hidden = !open;
+    statusToggle.setAttribute("aria-expanded", String(open));
   }
 
   function showStatusError(notice) {
@@ -1026,6 +1049,20 @@
     llmFailedOnSend = !event.detail.ok;
     const state = statusList.querySelector('[data-key="llm"] .state');
     if (state) setState(state, event.detail.ok);
+    updateStatusToggle();
+  });
+  statusToggle.addEventListener("click", () => setStatusOpen(statusMenu.hidden));
+  // メニューの外を押したら閉じる。中 (再確認など) を押しても閉じない。ボタン自身は上の listener が開閉する。
+  document.addEventListener("click", (event) => {
+    if (statusMenu.hidden || statusMenu.contains(event.target) || statusToggle.contains(event.target)) return;
+    setStatusOpen(false);
+  });
+  document.addEventListener("keydown", (event) => {
+    // 変換中の Esc は変換の取り消しに使うので閉じない。
+    if (event.key !== "Escape" || event.isComposing || statusMenu.hidden) return;
+    // メニューの中にあったフォーカスは、隠すと行き場を失うので、開いたボタンに戻す。
+    if (statusMenu.contains(document.activeElement)) statusToggle.focus();
+    setStatusOpen(false);
   });
   // 時間で繰り返しては確かめない。タブに戻ったときは、DEN さんが状態を見ようとする時点なので確かめ直す。
   document.addEventListener("visibilitychange", () => {
