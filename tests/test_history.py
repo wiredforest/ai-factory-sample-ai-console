@@ -325,3 +325,14 @@ def test_a_record_from_before_titles_lists_the_first_user_message(start_app):
     assert conversations(app) == [{"id": 1, "title": "りんごの話", "updated_at": "t3"}]
     app.stop()
     assert conversations(start_app()) == [{"id": 1, "title": "りんごの話", "updated_at": "t3"}]
+
+
+def test_an_unreadable_history_ends_without_a_page_error(start_app):
+    # 一覧が読めないときは、「読めませんでした」を出して終える。投げると呼び出し元 (読み込み時・送信や削除のあとの読み直し)
+    # が Promise を受けていないので未処理の拒否になり、ページのエラーとして出る (#108)。
+    page = start_app().get("/").body.decode("utf-8")
+    failure = re.search(r"\} catch \(error\) \{\n(.*?)\n    \}\n", load_history_source(page), re.DOTALL).group(1)
+    assert "throw" not in failure
+    assert failure.rstrip().endswith("return;")
+    # 呼び出し元はどれも拒否を受けないので、loadHistory が拒否を返さないことに頼っている。
+    assert len(re.findall(r"^ +loadHistory\(\);$", page, re.MULTILINE)) == 3

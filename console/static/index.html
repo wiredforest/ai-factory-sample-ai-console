@@ -136,7 +136,9 @@
       historyList.replaceChildren();
       historyEmpty.hidden = true;
       historyError.hidden = false;
-      throw error;
+      // 投げると、呼び出し元 (読み込み時・送信や削除のあとの読み直し) が Promise を受けていないので
+      // 未処理の拒否になり、ページのエラーとして出る (#108)。表示を出したら return で終える。
+      return;
     }
     if (request !== historyRequest) return;
     historyError.hidden = true;
