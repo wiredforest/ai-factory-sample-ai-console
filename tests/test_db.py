@@ -1,6 +1,7 @@
 import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 
 import pytest
 
@@ -184,3 +185,53 @@ def test_check_waits_for_another_writer_instead_of_failing(db, db_path):
     finally:
         release.join()
         other.close()
+
+
+def test_an_exchange_with_a_title_sets_it_and_one_without_keeps_it(db):
+    a = db.add_exchange(None, "りんごの話", "fake reply #1: りんごの話", "fake title #1: りんごの話")
+    assert [c.title for c in db.list_conversations()] == ["fake title #1: りんごの話"]
+    db.add_exchange(db.conversation(a), "続き", "応答", None)
+    [summary] = db.list_conversations()
+    assert (summary.title, summary.first_user_message) == ("fake title #1: りんごの話", "りんごの話")
+    db.add_exchange(db.conversation(a), "もう一つ", "応答", "新しいタイトル")
+    assert [c.title for c in db.list_conversations()] == ["新しいタイトル"]
+
+
+def test_an_exchange_for_a_deleted_conversation_titles_no_other_conversation(db):
+    a = db.conversation(db.add_exchange(None, "りんごの話", "fake reply #1: りんごの話", "りんご"))
+    db.delete_conversation(a.id)
+    b = db.add_exchange(None, "みかんの話", "fake reply #1: みかんの話", "みかん")
+    assert b == a.id
+    assert db.add_exchange(a, "続きです", "fake reply #2: 続きです", "りんごの続き") is None
+    assert [(c.id, c.title) for c in db.list_conversations()] == [(b, "みかん")]
+
+
+OLD_SCHEMA = """
+CREATE TABLE conversations (id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE messages (
+    id INTEGER PRIMARY KEY,
+    conversation_id INTEGER NOT NULL REFERENCES conversations (id),
+    role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    content TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX messages_by_conversation ON messages (conversation_id, id);
+INSERT INTO conversations VALUES (1, 't1', 't3');
+INSERT INTO messages VALUES (1, 1, 'user', 'りんごの話', 't1'), (2, 1, 'assistant', 'fake reply #1: りんごの話', 't3');
+"""
+
+
+def test_opening_a_record_from_before_titles_adds_the_column_and_keeps_everything(db_path):
+    with closing(sqlite3.connect(db_path)) as conn:
+        conn.executescript(OLD_SCHEMA)
+    for _ in range(2):
+        with Database(str(db_path)) as db:
+            assert db.list_conversations() == [console.db.ConversationSummary(1, "t3", None, "りんごの話")]
+            assert [(m.role, m.content, m.created_at) for m in db.conversation(1).messages] == [
+                ("user", "りんごの話", "t1"),
+                ("assistant", "fake reply #1: りんごの話", "t3"),
+            ]
+    with closing(sqlite3.connect(db_path)) as conn:
+        assert [row[1] for row in conn.execute("PRAGMA table_info(conversations)")] == [
+            "id", "created_at", "updated_at", "title",
+        ]

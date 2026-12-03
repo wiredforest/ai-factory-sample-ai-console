@@ -83,11 +83,11 @@ def test_every_llm_choice_has_a_responder():
 
 
 def test_fake_replies_with_the_count_and_the_last_utterance():
-    assert responder("fake").reply(FRUIT) == "fake reply #1: 私の好きな果物はびわです"
+    assert responder("fake").reply(FRUIT).text == "fake reply #1: 私の好きな果物はびわです"
 
 
 def test_fake_counts_every_user_message_in_the_history():
-    assert responder("fake").reply(FRUIT_FOLLOW_UP) == "fake reply #2: 私の好きな果物は何ですか"
+    assert responder("fake").reply(FRUIT_FOLLOW_UP).text == "fake reply #2: 私の好きな果物は何ですか"
 
 
 def test_fake_is_reachable_and_fake_down_is_not():
@@ -108,7 +108,7 @@ def test_anthropic_without_a_key_stays_off_the_network(stub_urlopen):
 
 def test_anthropic_posts_the_whole_history_and_joins_the_text(stub_urlopen, api_key):
     fake = stub_urlopen(answer={"content": [{"type": "text", "text": "こんにちは"}]})
-    assert responder("anthropic").reply(FRUIT_FOLLOW_UP) == "こんにちは"
+    assert responder("anthropic").reply(FRUIT_FOLLOW_UP).text == "こんにちは"
     [(request, timeout)] = fake.calls
     assert request.get_method() == "POST"
     assert request.full_url == "https://api.anthropic.com/v1/messages"
@@ -232,7 +232,7 @@ def test_anthropic_reply_after_a_search_joins_only_the_text_blocks(stub_urlopen,
         ]},
         {"type": "text", "text": "答えです"},
     ]})
-    reply = responder("anthropic").reply(FRUIT)
+    reply = responder("anthropic").reply(FRUIT).text
     assert reply.index("検索します") < reply.index("答えです")
     assert "QUERYMARK" not in reply
     assert "RESULTMARK" not in reply
@@ -247,7 +247,7 @@ def test_fake_responders_stay_off_the_network_whatever_the_model(stub_urlopen, a
     fake = stub_urlopen(answer={"content": [{"type": "text", "text": "こんにちは"}]})
     chosen = responder(name)
     if name == "fake":
-        assert chosen.reply(FRUIT_FOLLOW_UP) == "fake reply #2: 私の好きな果物は何ですか"
+        assert chosen.reply(FRUIT_FOLLOW_UP).text == "fake reply #2: 私の好きな果物は何ですか"
         assert chosen.reachable() is True
     else:
         with pytest.raises(llm.Unreachable):
@@ -262,7 +262,7 @@ def test_anthropic_skips_blocks_that_are_not_text(stub_urlopen, api_key):
         {"type": "thinking", "thinking": "..."},
         {"type": "text", "text": "後半"},
     ]})
-    assert responder("anthropic").reply(FRUIT) == "前半後半"
+    assert responder("anthropic").reply(FRUIT).text == "前半後半"
 
 
 @pytest.mark.parametrize(("answer", "reply"), [
@@ -277,7 +277,7 @@ def test_anthropic_skips_blocks_that_are_not_text(stub_urlopen, api_key):
         "end_turn", "stop_sequence"])
 def test_anthropic_says_when_a_reply_was_cut_off_or_refused(stub_urlopen, api_key, answer, reply):
     stub_urlopen(answer=answer)
-    assert responder("anthropic").reply(FRUIT) == reply
+    assert responder("anthropic").reply(FRUIT).text == reply
 
 
 def test_the_notes_are_distinct_sentences():
@@ -339,7 +339,7 @@ def test_anthropic_failures_are_told_apart_without_the_key(stub_urlopen, api_key
 def test_anthropic_strips_the_line_break_around_the_key(stub_urlopen, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key\r\n")
     fake = stub_urlopen(answer={"content": [{"type": "text", "text": "こんにちは"}]})
-    assert responder("anthropic").reply(FRUIT) == "こんにちは"
+    assert responder("anthropic").reply(FRUIT).text == "こんにちは"
     [(request, _)] = fake.calls
     assert request.get_header("X-api-key") == "test-key"
 
@@ -434,7 +434,7 @@ CITED_REPLY = "びわの旬は初夏です。\n\n出典:\n- A (https://a.example
 
 def test_a_searched_reply_lists_its_cited_sources_once_each_after_the_text(stub_urlopen, api_key):
     stub_urlopen(answer=CITED)
-    reply = responder("anthropic").reply(FRUIT)
+    reply = responder("anthropic").reply(FRUIT).text
     assert reply == CITED_REPLY
     assert reply.count("https://a.example/1") == 1
 
@@ -453,7 +453,7 @@ def test_a_searched_reply_without_citations_lists_the_search_results_in_order(st
         ]},
         {"type": "text", "text": "初夏です"},
     ]})
-    assert responder("anthropic").reply(FRUIT) == (
+    assert responder("anthropic").reply(FRUIT).text == (
         "初夏です\n\n出典:\n- C (https://c.example/3)\n- https://d.example/4\n- E (https://e.example/5)"
     )
 
@@ -466,7 +466,7 @@ def test_a_searched_reply_without_citations_lists_the_search_results_in_order(st
 ], ids=["plain", "citations-without-a-search", "empty"])
 def test_a_reply_without_a_search_is_only_its_text(stub_urlopen, api_key, content):
     stub_urlopen(answer={"stop_reason": "end_turn", "content": content})
-    reply = responder("anthropic").reply(FRUIT)
+    reply = responder("anthropic").reply(FRUIT).text
     assert "出典:" not in reply
     assert reply == "".join(block["text"] for block in content)
 
@@ -480,7 +480,7 @@ FAILED_REPLY = "知っている範囲では…\n\n" + llm.SEARCH_FAILED_NOTE
 
 def test_a_reply_after_a_failed_search_is_its_text_and_then_the_note(stub_urlopen, api_key):
     stub_urlopen(answer=FAILED)
-    reply = responder("anthropic").reply(FRUIT)
+    reply = responder("anthropic").reply(FRUIT).text
     assert reply == FAILED_REPLY
     assert "出典:" not in reply
 
@@ -493,14 +493,14 @@ def test_the_note_is_added_once_however_many_searches_failed(stub_urlopen, api_k
          "content": {"type": "web_search_tool_result_error", "error_code": "too_many_requests"}},
         {"type": "text", "text": "検索できませんでした"},
     ]})
-    reply = responder("anthropic").reply(FRUIT)
+    reply = responder("anthropic").reply(FRUIT).text
     assert reply == "検索できませんでした\n\n" + llm.SEARCH_FAILED_NOTE
     assert reply.count(llm.SEARCH_FAILED_NOTE) == 1
 
 
 def test_a_failed_search_with_no_text_is_only_the_note(stub_urlopen, api_key):
     stub_urlopen(answer={"stop_reason": "end_turn", "content": [SEARCH, SEARCH_ERROR]})
-    assert responder("anthropic").reply(FRUIT) == llm.SEARCH_FAILED_NOTE
+    assert responder("anthropic").reply(FRUIT).text == llm.SEARCH_FAILED_NOTE
 
 
 @pytest.mark.parametrize("answer", [
@@ -509,7 +509,7 @@ def test_a_failed_search_with_no_text_is_only_the_note(stub_urlopen, api_key):
 ], ids=["cited", "no-text", "uncited", "no-search"])
 def test_a_reply_without_a_failed_search_adds_no_note(stub_urlopen, api_key, answer):
     stub_urlopen(answer=answer)
-    reply = responder("anthropic").reply(FRUIT)
+    reply = responder("anthropic").reply(FRUIT).text
     assert llm.SEARCH_FAILED_NOTE not in reply
     assert llm.SEARCH_PARTLY_FAILED_NOTE not in reply
 
@@ -522,7 +522,7 @@ PARTLY_FAILED_REPLY = "片方だけ検索できました\n\n" + llm.SEARCH_PARTL
 
 def test_a_reply_after_some_failed_searches_has_the_partly_failed_note_before_its_sources(stub_urlopen, api_key):
     stub_urlopen(answer=PARTLY_FAILED)
-    reply = responder("anthropic").reply(FRUIT)
+    reply = responder("anthropic").reply(FRUIT).text
     assert reply == PARTLY_FAILED_REPLY
     assert llm.SEARCH_FAILED_NOTE not in reply
 
@@ -532,7 +532,7 @@ def test_the_partly_failed_note_does_not_depend_on_the_order_of_the_searches(stu
         SEARCH, SEARCH_ERROR,
         *searched({"type": "text", "text": "片方だけ検索できました"})["content"],
     ]})
-    assert responder("anthropic").reply(FRUIT) == PARTLY_FAILED_REPLY
+    assert responder("anthropic").reply(FRUIT).text == PARTLY_FAILED_REPLY
 
 
 def test_the_partly_failed_note_is_added_once_however_many_searches_failed(stub_urlopen, api_key):
@@ -543,7 +543,7 @@ def test_the_partly_failed_note_is_added_once_however_many_searches_failed(stub_
          "content": {"type": "web_search_tool_result_error", "error_code": "too_many_requests"}},
         {"type": "text", "text": "答え"},
     ))
-    reply = responder("anthropic").reply(FRUIT)
+    reply = responder("anthropic").reply(FRUIT).text
     assert reply == "答え\n\n" + llm.SEARCH_PARTLY_FAILED_NOTE + "\n\n出典:\n- R1 (https://r.example/1)"
     assert reply.count(llm.SEARCH_PARTLY_FAILED_NOTE) == 1
     assert llm.SEARCH_FAILED_NOTE not in reply
@@ -554,14 +554,14 @@ def test_the_note_comes_before_the_sources_of_the_searches_that_worked(stub_urlo
         {**SEARCH, "id": "srvtoolu_02"}, {**SEARCH_ERROR, "tool_use_id": "srvtoolu_02"},
         {"type": "text", "text": "答え"}, stop_reason="max_tokens",
     ))
-    assert responder("anthropic").reply(FRUIT) == (
+    assert responder("anthropic").reply(FRUIT).text == (
         "答え\n\n" + llm.SEARCH_PARTLY_FAILED_NOTE + "\n\n出典:\n- R1 (https://r.example/1)\n\n" + llm.TRUNCATED_NOTE
     )
 
 
 def test_a_reply_after_some_failed_searches_with_no_text_starts_with_the_note(stub_urlopen, api_key):
     stub_urlopen(answer=searched({**SEARCH, "id": "srvtoolu_02"}, {**SEARCH_ERROR, "tool_use_id": "srvtoolu_02"}))
-    assert responder("anthropic").reply(FRUIT) == (
+    assert responder("anthropic").reply(FRUIT).text == (
         llm.SEARCH_PARTLY_FAILED_NOTE + "\n\n出典:\n- R1 (https://r.example/1)"
     )
 
@@ -571,7 +571,7 @@ def test_a_search_that_worked_in_another_part_makes_the_failure_partial(stub_url
         {"stop_reason": "pause_turn", "content": [SEARCH, SEARCH_ERROR, {"type": "text", "text": "片方だけ"}]},
         searched({"type": "text", "text": "検索できました"}),
     ])
-    assert responder("anthropic").reply(FRUIT) == (
+    assert responder("anthropic").reply(FRUIT).text == (
         "片方だけ検索できました\n\n" + llm.SEARCH_PARTLY_FAILED_NOTE + "\n\n出典:\n- R1 (https://r.example/1)"
     )
 
@@ -619,12 +619,12 @@ def test_a_reply_after_some_failed_searches_is_recorded_with_its_note_and_sent_b
 def test_the_sources_come_before_the_note_of_a_cut_off_reply(stub_urlopen, api_key):
     stub_urlopen(answer=searched({"type": "text", "text": "途中", "citations": [location("https://a.example/1", "A")]},
                                  stop_reason="max_tokens"))
-    assert responder("anthropic").reply(FRUIT) == "途中\n\n出典:\n- A (https://a.example/1)\n\n" + llm.TRUNCATED_NOTE
+    assert responder("anthropic").reply(FRUIT).text == "途中\n\n出典:\n- A (https://a.example/1)\n\n" + llm.TRUNCATED_NOTE
 
 
 def test_a_searched_reply_with_no_text_is_only_its_sources(stub_urlopen, api_key):
     stub_urlopen(answer=searched())
-    assert responder("anthropic").reply(FRUIT) == "出典:\n- R1 (https://r.example/1)"
+    assert responder("anthropic").reply(FRUIT).text == "出典:\n- R1 (https://r.example/1)"
 
 
 def test_a_title_keeps_its_source_on_one_line(stub_urlopen, api_key):
@@ -632,7 +632,7 @@ def test_a_title_keeps_its_source_on_one_line(stub_urlopen, api_key):
         location("https://a.example/1", "びわ\nの旬"),
         location("https://b.example/2", None),
     ]}))
-    assert responder("anthropic").reply(FRUIT) == "答え\n\n出典:\n- びわ の旬 (https://a.example/1)\n- https://b.example/2"
+    assert responder("anthropic").reply(FRUIT).text == "答え\n\n出典:\n- びわ の旬 (https://a.example/1)\n- https://b.example/2"
 
 
 def test_a_searched_reply_is_recorded_with_its_sources_and_sent_back_as_is(stub_urlopen, api_key):
@@ -669,7 +669,7 @@ def posted(fake: FakeUrlopen) -> list[dict]:
 
 def test_a_paused_reply_is_continued_with_its_content_and_the_same_request(stub_urlopen, api_key):
     fake = stub_urlopen(answers=[PAUSED, FINISHED])
-    reply = responder("anthropic").reply(FRUIT_FOLLOW_UP)
+    reply = responder("anthropic").reply(FRUIT_FOLLOW_UP).text
     first, second = posted(fake)
     assert first["messages"] == FRUIT_FOLLOW_UP
     assert second["messages"] == [*FRUIT_FOLLOW_UP, {"role": "assistant", "content": PAUSED["content"]}]
@@ -681,7 +681,7 @@ def test_a_paused_reply_is_continued_with_its_content_and_the_same_request(stub_
 
 def test_a_reply_still_paused_after_two_continues_says_it_is_unfinished(stub_urlopen, api_key):
     fake = stub_urlopen(answers=[PAUSED])
-    reply = responder("anthropic").reply(FRUIT)
+    reply = responder("anthropic").reply(FRUIT).text
     first, second, third = posted(fake)
     assert first["messages"] == FRUIT
     assert second["messages"] == [*FRUIT, {"role": "assistant", "content": PAUSED["content"]}]
@@ -729,7 +729,7 @@ def test_the_sources_and_the_note_follow_the_text_of_every_part(stub_urlopen, ap
             {"type": "text", "text": "初夏です", "citations": [location("https://a.example/1", "A")]},
         ]},
     ])
-    assert responder("anthropic").reply(FRUIT) == (
+    assert responder("anthropic").reply(FRUIT).text == (
         "びわの旬は初夏です\n\n出典:\n- A (https://a.example/1)\n\n" + llm.TRUNCATED_NOTE
     )
 
@@ -757,3 +757,78 @@ def test_a_continued_reply_is_recorded_as_one_exchange_and_sent_back_as_is(stub_
         {"role": "assistant", "content": "前半後半"},
         {"role": "user", "content": "ほかには"},
     ]
+
+
+def test_fake_titles_the_conversation_with_the_count_and_the_last_utterance():
+    assert responder("fake").reply(FRUIT_FOLLOW_UP) == llm.Reply(
+        "fake reply #2: 私の好きな果物は何ですか", "fake title #2: 私の好きな果物は何ですか"
+    )
+
+
+def test_the_system_prompt_asks_for_a_title_from_the_user_messages_only(stub_urlopen, api_key):
+    fake = stub_urlopen(answer={"content": [{"type": "text", "text": "はい"}]})
+    responder("anthropic").reply(FRUIT)
+    system = json.loads(fake.calls[0][0].data)["system"]
+    assert "<conversation_title>" in system and "</conversation_title>" in system
+    assert "ユーザーの発言だけ" in system
+    assert "あなたの応答は材料にしない" in system
+    assert "30 文字程度" in system
+    assert "名詞句" in system
+    assert llm.today().isoformat() in system
+    assert "日本語で簡潔に" in system
+
+
+def titled_answer(text: str, stop_reason: str = "end_turn") -> dict:
+    return {"stop_reason": stop_reason, "content": [{"type": "text", "text": text}]}
+
+
+def test_the_title_tag_at_the_end_becomes_the_title_and_leaves_the_text(stub_urlopen, api_key):
+    stub_urlopen(answer=titled_answer("びわが好きなのですね。\n<conversation_title>果物の好み</conversation_title>"))
+    assert responder("anthropic").reply(FRUIT) == llm.Reply("びわが好きなのですね。", "果物の好み")
+
+
+def test_a_title_split_across_text_blocks_is_found(stub_urlopen, api_key):
+    stub_urlopen(answer={"stop_reason": "end_turn", "content": [
+        {"type": "text", "text": "はい。\n<conversation_"},
+        {"type": "text", "text": "title> 果物の好み </conversation_title>\n"},
+    ]})
+    assert responder("anthropic").reply(FRUIT) == llm.Reply("はい。", "果物の好み")
+
+
+@pytest.mark.parametrize(("answer", "text"), [
+    (titled_answer("はい。"), "はい。"),
+    (titled_answer("はい。\n<conversation_title>  </conversation_title>"), "はい。"),
+    (titled_answer("はい。\n<conversation_title>果物の"), "はい。"),
+    (titled_answer("はい。\n<conversation_title>果物の好み</conversation_title>", "max_tokens"),
+     "はい。\n\n" + llm.TRUNCATED_NOTE),
+    (titled_answer("はい。\n<conversation_title>果物の", "max_tokens"), "はい。\n\n" + llm.TRUNCATED_NOTE),
+    (titled_answer("<conversation_title>果物の好み</conversation_title>", "refusal"), llm.REFUSED_NOTE),
+], ids=["no-tag", "empty-tag", "unclosed-tag", "max_tokens", "max_tokens-unclosed", "refusal"])
+def test_a_reply_without_a_usable_title_keeps_the_title_unchanged(stub_urlopen, api_key, answer, text):
+    stub_urlopen(answer=answer)
+    assert responder("anthropic").reply(FRUIT) == llm.Reply(text, None)
+
+
+def test_a_reply_still_paused_after_the_continues_has_no_title(stub_urlopen, api_key):
+    paused = {"stop_reason": "pause_turn", "content": [{"type": "text", "text": "<conversation_title>果物</conversation_title>"}]}
+    stub_urlopen(answers=[paused])
+    assert responder("anthropic").reply(FRUIT) == llm.Reply(llm.UNFINISHED_NOTE, None)
+
+
+def test_a_title_after_a_continued_pause_is_taken(stub_urlopen, api_key):
+    stub_urlopen(answers=[PAUSED, titled_answer("後半\n<conversation_title>果物の好み</conversation_title>")])
+    assert responder("anthropic").reply(FRUIT) == llm.Reply("前半後半", "果物の好み")
+
+
+def test_a_searched_reply_drops_the_tag_and_keeps_its_note_and_sources(stub_urlopen, api_key):
+    stub_urlopen(answer=searched(
+        {**SEARCH, "id": "srvtoolu_02"}, {**SEARCH_ERROR, "tool_use_id": "srvtoolu_02"},
+        {"type": "text", "text": "片方だけ検索できました", "citations": [location("https://r.example/1", "R1")]},
+        {"type": "text", "text": "\n<conversation_title>びわの旬</conversation_title>"},
+    ))
+    assert responder("anthropic").reply(FRUIT) == llm.Reply(PARTLY_FAILED_REPLY, "びわの旬")
+
+
+def test_a_title_longer_than_sixty_characters_is_cut_to_sixty(stub_urlopen, api_key):
+    stub_urlopen(answer=titled_answer(f"はい。<conversation_title>{'あ' * 59}いう</conversation_title>"))
+    assert responder("anthropic").reply(FRUIT).title == "あ" * 59 + "い"

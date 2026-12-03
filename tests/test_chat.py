@@ -243,7 +243,7 @@ class Recording:
 
     def reply(self, messages):
         self.seen.append(list(messages))
-        return "了解"
+        return llm.Reply("了解")
 
     def reachable(self) -> bool:
         return True
@@ -270,7 +270,7 @@ def test_text_is_recorded_as_sent_without_trimming(db):
 def test_a_failed_write_leaves_neither_the_conversation_nor_the_user_message(db):
     class Broken(llm.Fake):
         def reply(self, messages):
-            return None  # assistant の本文は NOT NULL なので、記録の 2 行目で失敗する
+            return llm.Reply(None)  # assistant の本文は NOT NULL なので、記録の 2 行目で失敗する
 
     with pytest.raises(sqlite3.IntegrityError):
         chat.send(db, Broken(), {"conversation_id": None, "text": "りんごの話"})
@@ -306,6 +306,7 @@ def test_a_conversation_deleted_while_the_ai_replies_is_not_found_even_when_anot
     assert (rejected.value.status, rejected.value.error) == (404, "conversation_not_found")
     assert orange == [apple]
     assert [m.content for m in db.conversation(apple).messages] == ["みかんの話", "fake reply #1: みかんの話"]
+    assert [(c.id, c.title) for c in db.list_conversations()] == [(apple, "fake title #1: みかんの話")]
 
 
 def test_page_has_a_textarea_and_a_send_button(start_app):

@@ -10,8 +10,8 @@ MAX_ID = 2**63 - 1
 
 
 def title(summary: ConversationSummary) -> str:
-    # 会話を見分ける手掛かりは最初の user の発言 (MISSION Q1 への提案)。記録の形は変えず、表示のときに作る。
-    text = summary.first_user_message or ""
+    # 会話のタイトルがまだ無い会話 (title の列が無かった頃の会話など) は、最初の user の発言で見分ける。
+    text = summary.title or summary.first_user_message or ""
     return text if len(text) <= TITLE_LENGTH else text[:TITLE_LENGTH] + "…"
 
 

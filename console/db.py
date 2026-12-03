@@ -14,7 +14,8 @@ SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS conversations (
     id INTEGER PRIMARY KEY,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    title TEXT
 );
 CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY,
@@ -31,6 +32,7 @@ CREATE INDEX IF NOT EXISTS messages_by_conversation ON messages (conversation_id
 class ConversationSummary:
     id: int
     updated_at: str
+    title: str | None
     first_user_message: str | None
 
 
@@ -83,6 +85,10 @@ class Database:
         self._conn = sqlite3.connect(path, check_same_thread=False)
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.executescript(SCHEMA)
+        # title の列が無かった頃の記録には、開くときに列を足す。既存の行の title は空のまま。
+        columns = {row[1] for row in self._conn.execute("PRAGMA table_info(conversations)")}
+        if "title" not in columns:
+            self._conn.execute("ALTER TABLE conversations ADD COLUMN title TEXT")
 
     def close(self) -> None:
         with self._lock:
@@ -106,17 +112,19 @@ class Database:
         with self._lock, self._conn:
             self._insert_message(conversation_id, role, content)
 
-    def add_exchange(self, conversation: Conversation | None, user: str, assistant: str) -> int | None:
+    def add_exchange(
+        self, conversation: Conversation | None, user: str, assistant: str, title: str | None = None
+    ) -> int | None:
         """record_exchange と同じく記録し、会話の id だけを返す。"""
-        recorded = self.record_exchange(conversation, user, assistant)
+        recorded = self.record_exchange(conversation, user, assistant, title)
         return None if recorded is None else recorded[0]
 
     def record_exchange(
-        self, conversation: Conversation | None, user: str, assistant: str
+        self, conversation: Conversation | None, user: str, assistant: str, title: str | None = None
     ) -> tuple[int, list[Message]] | None:
         """user の発言と assistant の応答をこの順に 1 つのトランザクションで記録し、会話の id と記録した 2 つのメッセージを返す。
 
-        conversation が None なら、同じトランザクションで新しい会話を作る。
+        conversation が None なら、同じトランザクションで新しい会話を作る。title が None でなければ、同じトランザクションで会話のタイトルを書き換える。
         読んだその会話がもう無ければ (同じ id の別の会話があっても) 何も記録せず None。途中で失敗したら何も残らない。
         """
         with self._lock, self._conn:
@@ -135,6 +143,8 @@ class Database:
                 self._insert_message(conversation_id, "user", user),
                 self._insert_message(conversation_id, "assistant", assistant),
             ]
+            if title is not None:
+                self._conn.execute("UPDATE conversations SET title = ? WHERE id = ?", (title, conversation_id))
         return conversation_id, recorded
 
     def _insert_message(self, conversation_id: int, role: Role, content: str) -> Message:
@@ -165,7 +175,7 @@ class Database:
         with self._lock:
             rows = self._conn.execute(
                 """
-                SELECT c.id, c.updated_at, (
+                SELECT c.id, c.updated_at, c.title, (
                     SELECT m.content FROM messages m
                     WHERE m.conversation_id = c.id AND m.role = 'user'
                     ORDER BY m.id LIMIT 1

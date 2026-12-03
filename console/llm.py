@@ -1,12 +1,14 @@
-"""会話のメッセージ全体を AI に渡し、応答の全文を受け取る。CONSOLE_LLM で偽の応答役に切り替える。"""
+"""会話のメッセージ全体を AI に渡し、応答の全文と会話のタイトルを受け取る。CONSOLE_LLM で偽の応答役に切り替える。"""
 
 import http.client
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import date
 from typing import Literal, Protocol, TypedDict
 
@@ -41,6 +43,15 @@ SEARCH_FAILED_NOTE = "[Web の検索に失敗したため、この応答は検�
 SEARCH_PARTLY_FAILED_NOTE = "[一部の Web の検索に失敗したため、この応答は検索できた分の結果だけに基づいています]"
 
 
+# 応答の最後に AI が付ける会話のタイトルのタグ。タグは本文から除き、タイトルは先頭 TITLE_MAX_LENGTH 文字までにする。
+TITLE_OPEN = "<conversation_title>"
+TITLE_CLOSE = "</conversation_title>"
+TITLE_MAX_LENGTH = 60
+TITLE_TAG = re.compile(re.escape(TITLE_OPEN) + "(.*?)" + re.escape(TITLE_CLOSE), re.DOTALL)
+# 応答が完成していないので、タグがあってもタイトルを更新しない止まり方。
+UNFINISHED_STOPS = frozenset({"max_tokens", "refusal", "pause_turn"})
+
+
 class Message(TypedDict):
     role: Literal["user", "assistant"]
     content: str
@@ -58,24 +69,31 @@ class Busy(Unreachable):
     """AI が混んでいる (429・529)。少し待って送り直せば送れる。"""
 
 
+@dataclass(frozen=True)
+class Reply:
+    text: str
+    # 会話のタイトル。None なら会話の今のタイトルを変えない。
+    title: str | None = None
+
+
 class Responder(Protocol):
-    def reply(self, messages: Sequence[Message]) -> str:
-        """古い順のメッセージ全体を受け取り、応答の全文を返す。繋がらなければ Unreachable (またはその下位の型) を送出する。"""
+    def reply(self, messages: Sequence[Message]) -> Reply:
+        """古い順のメッセージ全体を受け取り、応答の全文と会話のタイトルを返す。繋がらなければ Unreachable (またはその下位の型) を送出する。"""
 
     def reachable(self) -> bool: ...
 
 
 class Fake:
-    def reply(self, messages: Sequence[Message]) -> str:
+    def reply(self, messages: Sequence[Message]) -> Reply:
         said = [m["content"] for m in messages if m["role"] == "user"]
-        return f"fake reply #{len(said)}: {said[-1]}"
+        return Reply(f"fake reply #{len(said)}: {said[-1]}", f"fake title #{len(said)}: {said[-1]}")
 
     def reachable(self) -> bool:
         return True
 
 
 class FakeDown:
-    def reply(self, messages: Sequence[Message]) -> str:
+    def reply(self, messages: Sequence[Message]) -> Reply:
         raise Unreachable("AI に繋がりません (CONSOLE_LLM=fake-down)")
 
     def reachable(self) -> bool:
@@ -89,14 +107,19 @@ def today() -> date:
 
 def system_prompt() -> str:
     """送るたびに今日の日付を求めて、要求の最上位の system に入れる短い指示を作る。記録には残さない。"""
-    return f"今日の日付は {today().isoformat()} です。日本語で簡潔に答えてください。"
+    return (
+        f"今日の日付は {today().isoformat()} です。日本語で簡潔に答えてください。\n"
+        f"回答の最後に、この会話のタイトルを {TITLE_OPEN}…{TITLE_CLOSE} の 1 行で付けてください。"
+        "タイトルは、この会話のユーザーの発言だけを材料にし、あなたの応答は材料にしないでください。"
+        "日本語で 30 文字程度の、ユーザーの発言の主題を表す名詞句にしてください。"
+    )
 
 
 class Anthropic:
     def __init__(self, model: str) -> None:
         self.model = model
 
-    def reply(self, messages: Sequence[Message]) -> str:
+    def reply(self, messages: Sequence[Message]) -> Reply:
         body = {
             "model": self.model,
             "max_tokens": MAX_TOKENS,
@@ -121,7 +144,11 @@ class Anthropic:
             if stop_reason != "pause_turn":
                 break
             body["messages"] = [*body["messages"], {"role": "assistant", "content": part}]
-        return noted(cited(warned(text, note), found), stop_reason)
+        text, title = titled(text)
+        return Reply(
+            noted(cited(warned(text, note), found), stop_reason),
+            None if stop_reason in UNFINISHED_STOPS else title,
+        )
 
     def reachable(self) -> bool:
         # 一覧ではなく選んだモデルの情報を取る。名前の誤りも送る前に分かり、トークンも使わない。
@@ -130,6 +157,21 @@ class Anthropic:
         except Unreachable:
             return False
         return True
+
+
+def titled(text: str) -> tuple[str, str | None]:
+    """本文から会話のタイトルのタグをすべて除き、(本文, 最後のタグの中身) を返す。
+
+    閉じていないタグは、そこから後ろを本文から除く。タグが無い・最後のタグが閉じていない・中身が空ならタイトルは None。
+    """
+    titles = TITLE_TAG.findall(text)
+    rest = TITLE_TAG.sub("", text)
+    unclosed = rest.find(TITLE_OPEN)
+    if unclosed >= 0:
+        return rest[:unclosed].rstrip(), None
+    if not titles:
+        return text, None
+    return rest.rstrip(), titles[-1].strip()[:TITLE_MAX_LENGTH] or None
 
 
 def search_tools(model: str) -> list[dict[str, object]]:
