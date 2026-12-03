@@ -182,3 +182,18 @@ def test_llm_is_ok_only_when_the_chosen_model_is_found(monkeypatch, db, stub, ll
     assert [(request.get_method(), request.full_url) for request, _ in fake.calls] == [
         ("GET", "https://api.anthropic.com/v1/models/claude-sonnet-5-5"),
     ]
+
+
+def test_an_unreachable_or_unreadable_status_ends_without_a_page_error(start_app):
+    # サーバに届かない・応答が読めないときは、状態の表示を出して終える。投げると呼び出し元 (読み込み時・タブに戻ったとき・
+    # 再確認の click) が Promise を受けていないので未処理の拒否になり、ページのエラーとして出る (#101)。
+    page = start_app().get("/").body.decode("utf-8")
+    load = re.search(r"async function loadStatus\(\) \{\n(.*?)\n  \}\n", page, re.DOTALL).group(1)
+    branches = re.findall(r"\} catch(?: \(\w+\))? \{\n(.*?)\n +\}\n", load, re.DOTALL)
+    assert len(branches) == 2
+    for branch, notice in zip(branches, ("statusUnreachable", "statusUnreadable")):
+        assert "throw" not in branch
+        assert f"showStatusError({notice});" in branch
+        assert branch.rstrip().endswith("return;")
+    # 失敗のあとも finally で再確認を押せるように戻す。
+    assert "recheckButton.disabled = false;" in load.split("} finally {", 1)[1]

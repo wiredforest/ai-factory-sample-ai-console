@@ -982,19 +982,21 @@
       let response;
       try {
         response = await fetch("/api/status");
-      } catch (error) {
+      } catch {
         // fetch が例外を出すのは、サーバに届かない (止まっている、ポートが閉じている) とき。
+        // 投げると、呼び出し元 (読み込み時・タブに戻ったとき・再確認の click) が Promise を受けていないので
+        // 未処理の拒否になり、ページのエラーとして出る (#101)。表示を出したら return で終える。
         showStatusError(statusUnreachable);
-        throw error;
+        return;
       }
       let items;
       try {
         if (!response.ok) throw new Error(`GET /api/status: ${response.status}`);
         ({ items } = await response.json());
-      } catch (error) {
+      } catch {
         // 届いたが読めなかった。
         showStatusError(statusUnreadable);
-        throw error;
+        return;
       }
       statusList.replaceChildren(...items.map((item) => {
         const row = document.createElement("li");
