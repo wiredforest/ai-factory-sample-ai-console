@@ -93,7 +93,7 @@
     <header>
       <h2>会話</h2>
       <button type="button" id="new-conversation">新しい会話</button>
-      <button type="button" id="status-toggle" aria-expanded="false" aria-controls="status"><span class="mark" aria-hidden="true" hidden>● </span><span class="label">状態</span></button>
+      <button type="button" id="status-toggle" aria-expanded="false" aria-controls="status"><span class="mark" aria-hidden="true"></span><span class="label">状態</span></button>
     </header>
     <div id="messages"></div>
     <form id="composer">
@@ -974,7 +974,7 @@
   function updateStatusToggle() {
     const abnormal = statusList.querySelector(".state.ng") !== null || !statusUnreachable.hidden || !statusUnreadable.hidden;
     statusToggle.classList.toggle("alert", abnormal);
-    statusToggleMark.hidden = !abnormal;
+    statusToggleMark.textContent = abnormal ? "● " : "";
     statusToggleLabel.textContent = abnormal ? "状態: 異常" : "状態";
   }
 

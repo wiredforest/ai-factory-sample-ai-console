@@ -281,7 +281,7 @@ def test_page_marks_the_closed_status_button_whenever_the_menu_shows_something_w
     # 3 項目のどれかが異常・届かない・読めないのどれでも、ボタンに印と「異常」を出す。
     assert 'statusList.querySelector(".state.ng") !== null || !statusUnreachable.hidden || !statusUnreadable.hidden' in update
     assert 'statusToggleLabel.textContent = abnormal ? "状態: 異常" : "状態";' in update
-    assert "statusToggleMark.hidden = !abnormal;" in update
+    assert 'statusToggleMark.textContent = abnormal ? "● " : "";' in update
     # 異常になってもメニューは自動で開かない。
     assert "setStatusOpen" not in update
     # 読めた結果も、届かない・読めないも showStatusNotice を通る。そこでボタンを更新する。
