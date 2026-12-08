@@ -223,6 +223,88 @@ def test_page_rechecks_the_status_on_return_and_tells_an_unreachable_server_apar
     assert "setInterval" not in page
 
 
+class Elements(HTMLParser):
+    """開始タグごとに、属性と、それを囲む要素の id を集める。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.open: list[str | None] = []
+        self.found: list[tuple[str, dict[str, str | None], list[str]]] = []
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        self.found.append((tag, attributes, [i for i in self.open if i is not None]))
+        if tag not in VOID_ELEMENTS:
+            self.open.append(attributes.get("id"))
+
+    def handle_endtag(self, tag):
+        self.open.pop()
+
+    def one(self, match):
+        found = [element for element in self.found if match(element)]
+        assert len(found) == 1
+        return found[0]
+
+
+def test_page_keeps_the_status_menu_closed_behind_a_button_in_the_chat_header(start_app):
+    page = start_app().get("/").body.decode("utf-8")
+    parser = Elements()
+    parser.feed(page)
+    # 状態のメニューはふだん閉じていて、会話の領域の見出しにあるボタンで開く。
+    tag, toggle, ancestors = parser.one(lambda element: element[1].get("aria-controls") == "status")
+    assert tag == "button" and toggle["aria-expanded"] == "false"
+    assert "chat" in ancestors
+    _, status, _ = parser.one(lambda element: element[1].get("id") == "status")
+    assert "hidden" in status
+    # 中身は今の id と class のまま、#status の中に残す (ランタイムの手順と検証の道具が使う)。
+    for name in ("status-items", "recheck"):
+        assert "status" in parser.one(lambda element, name=name: element[1].get("id") == name)[2]
+    for name in ("status-unreachable", "status-unreadable"):
+        assert "status" in parser.one(lambda element, name=name: name in (element[1].get("class") or "").split())[2]
+
+
+def test_page_lays_out_only_the_history_and_the_chat_as_columns(start_app):
+    page = start_app().get("/").body.decode("utf-8")
+    body = re.search(r"\n  body \{([^}]*)\}", page)[1]
+    assert re.search(r"grid-template-columns: 16rem 1fr;", body)
+    assert "position: relative;" in body
+    # 状態のメニューは列を取らず、会話の領域 (2 列目・2 行目) に重なる。
+    status = re.search(r"\n  #status \{([^}]*)\}", page)[1]
+    assert "position: absolute;" in status
+    assert "grid-column: 2;" in status and "grid-row: 2;" in status
+    assert "grid-column: 3" not in page
+
+
+def test_page_marks_the_closed_status_button_whenever_the_menu_shows_something_wrong(start_app):
+    page = start_app().get("/").body.decode("utf-8")
+    update = re.search(r"function updateStatusToggle\(\) \{\n(.*?)\n  \}\n", page, re.DOTALL)[1]
+    # 3 項目のどれかが異常・届かない・読めないのどれでも、ボタンに印と「異常」を出す。
+    assert 'statusList.querySelector(".state.ng") !== null || !statusUnreachable.hidden || !statusUnreadable.hidden' in update
+    assert 'statusToggleLabel.textContent = abnormal ? "状態: 異常" : "状態";' in update
+    assert 'statusToggleMark.textContent = abnormal ? "● " : "";' in update
+    # 異常になってもメニューは自動で開かない。
+    assert "setStatusOpen" not in update
+    # 読めた結果も、届かない・読めないも showStatusNotice を通る。そこでボタンを更新する。
+    notice = re.search(r"function showStatusNotice\(notice\) \{\n(.*?)\n  \}\n", page, re.DOTALL)[1]
+    assert notice.rstrip().endswith("updateStatusToggle();")
+    assert re.search(r"statusList\.replaceChildren\(\.\.\.items\.map\(.*?\}\)\);\n\s*showStatusNotice\(null\);", page, re.DOTALL)
+    assert re.search(r"function showStatusError\(notice\) \{\n.*?showStatusNotice\(notice\);\n  \}", page, re.DOTALL)
+    # 送信が AI に繋がらなかった・その後に成功したときも更新する。
+    reached = re.search(r'document\.addEventListener\("llm-reached", \(event\) => \{\n(.*?)\n  \}\);', page, re.DOTALL)[1]
+    assert reached.rstrip().endswith("updateStatusToggle();")
+
+
+def test_page_closes_the_status_menu_on_the_button_outside_or_escape_and_never_remembers_it(start_app):
+    page = start_app().get("/").body.decode("utf-8")
+    assert 'statusToggle.addEventListener("click", () => setStatusOpen(statusMenu.hidden));' in page
+    assert 'statusToggle.setAttribute("aria-expanded", String(open));' in page
+    # 中を押しても閉じない (再確認が押せる)。
+    assert "if (statusMenu.hidden || statusMenu.contains(event.target) || statusToggle.contains(event.target)) return;" in page
+    assert 'if (event.key !== "Escape" || event.isComposing || statusMenu.hidden) return;' in page
+    # 開閉を覚えない。
+    assert "localStorage" not in page and "sessionStorage" not in page
+
+
 class AncestorsById(HTMLParser):
     """id を持つ要素ごとに、それを囲む要素の id を集める。"""
 
