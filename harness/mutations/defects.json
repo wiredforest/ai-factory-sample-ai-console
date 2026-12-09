@@ -200,6 +200,62 @@
       "find": "model = os.environ.get(\"CONSOLE_MODEL\", \"\") or DEFAULT_MODEL",
       "replace": "model = DEFAULT_MODEL",
       "why": "CONSOLE_MODEL を無視していつも既定のモデルを使う。これが通るなら、モデルを環境変数で選べる (S15) を誰も確かめていない。"
+    },
+    {
+      "id": "status-menu-starts-open",
+      "file": "console/static/index.html",
+      "find": "  loadStatus();\n</script>",
+      "replace": "  setStatusOpen(true);\n  loadStatus();\n</script>",
+      "why": "ページを開いたときにサーバの状態のメニューが開いていても通るなら、「ふだんは閉じて、開くたびに閉じた状態から始める」(決定事項 2026-12-03) を誰も画面で確かめていない。"
+    },
+    {
+      "id": "escape-keeps-menu-open",
+      "file": "console/static/index.html",
+      "find": "if (statusMenu.contains(document.activeElement)) statusToggle.focus();\n    setStatusOpen(false);",
+      "replace": "if (statusMenu.contains(document.activeElement)) statusToggle.focus();\n    setStatusOpen(!statusMenu.hidden);",
+      "why": "Esc を受け取る条件は残ったまま、閉じずに開いたままにする。これが通るなら、Esc で閉じること (決定事項 2026-12-03) は条件の文字を読まれただけで、押して確かめられていない。"
+    },
+    {
+      "id": "chat-leaves-status-column",
+      "file": "console/static/index.html",
+      "find": "#chat { grid-column: 2; grid-row: 2; min-height: 0;",
+      "replace": "#chat { grid-column: 2; grid-row: 2; min-height: 0; margin-right: 17rem;",
+      "why": "メニューを畳んだのに、会話の領域が右にメニューの幅の空きを残したままになる。これが通るなら、会話の領域を右端まで広げること (決定事項 2026-12-03) を、画面の寸法で誰も確かめていない。"
+    },
+    {
+      "id": "closed-button-misses-abnormal-items",
+      "file": "console/static/index.html",
+      "find": "const abnormal = statusList.querySelector(\".state.ng\") !== null || ",
+      "replace": "const abnormal = ",
+      "why": "3 項目のどれかが「異常」でも、閉じたボタンに印と「異常」が出ない (届かない・読めないときだけ出る)。これが通るなら、メニューを開かなくても異常に気づける (ゲート 2) を誰も確かめていない。"
+    },
+    {
+      "id": "outside-click-keeps-menu-open",
+      "file": "console/static/index.html",
+      "find": "if (statusMenu.hidden || statusMenu.contains(event.target) || statusToggle.contains(event.target)) return;",
+      "replace": "if (statusMenu.hidden || statusMenu.contains(event.target) || statusToggle.contains(event.target) || event.target.closest(\"#chat\")) return;",
+      "why": "会話の領域を押してもメニューが閉じない (履歴を押したときだけ閉じる)。これが通るなら、メニューの外を押すと閉じることを、一部の場所でしか確かめていない。"
+    },
+    {
+      "id": "title-set-only-once",
+      "file": "console/db.py",
+      "find": "if title is not None:",
+      "replace": "if title is not None and conversation is None:",
+      "why": "会話のタイトルを最初の往復でだけ書き、続きを話しても変えない。これが通るなら、発言のたびにタイトルが変わること (決定事項 2026-12-03) を誰も確かめていない。"
+    },
+    {
+      "id": "title-tag-left-in-reply",
+      "file": "console/llm.py",
+      "find": "return rest.rstrip(), titles[-1]",
+      "replace": "return text.rstrip(), titles[-1]",
+      "why": "タイトルは取り出すが、<conversation_title> の行を応答の本文に残す。これが通るなら、記録にも画面にもタグを残さないことを、本物の AI の応答の形で誰も確かめていない。"
+    },
+    {
+      "id": "history-failure-throws",
+      "file": "console/static/index.html",
+      "find": "表示を出したら return で終える。\n      return;\n    }\n    if (request !== historyRequest) return;",
+      "replace": "表示を出したら return で終える。\n      throw error;\n    }\n    if (request !== historyRequest) return;",
+      "why": "履歴を読めなかったとき、表示を出したあとで投げ直し、ページのエラー (未処理の拒否) を出す (#108 の退行)。これが通るなら、失敗の経路でページのエラーを出さないことを誰も確かめていない。"
     }
   ],
   "_aiming_is_not_landing": [
